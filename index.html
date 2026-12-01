@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#0b1510">
+    <meta name="description" content="HerpQuest — пиксельная экспедиция по террариумам, болотам и джунглям. Играй в браузере и оставь отзыв.">
+    <title>HerpQuest — пиксельная экспедиция</title>
+    <link rel="icon" type="image/png" href="icon.png">
+    <link rel="apple-touch-icon" href="icon.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="bg-grid" aria-hidden="true"></div>
+    <div class="fireflies" aria-hidden="true">
+        <i class="firefly" style="--x:12%;--y:24%;--d:7s;--delay:-2s"></i>
+        <i class="firefly" style="--x:82%;--y:17%;--d:9s;--delay:-5s"></i>
+        <i class="firefly" style="--x:72%;--y:68%;--d:8s;--delay:-1s"></i>
+        <i class="firefly" style="--x:22%;--y:74%;--d:11s;--delay:-6s"></i>
+        <i class="firefly" style="--x:48%;--y:40%;--d:10s;--delay:-4s"></i>
+        <i class="firefly" style="--x:91%;--y:48%;--d:6s;--delay:-3s"></i>
+    </div>
+
+    <header class="topbar">
+        <a class="brand" href="./" aria-label="HerpQuest — на главную">
+            <img src="icon.png" alt="" class="brand__logo" width="34" height="34">
+            <span class="brand__name">HerpQuest</span>
+        </a>
+        <span class="topbar__tag">PIXEL TERRARIUM · v1.0</span>
+    </header>
+
+    <main class="page">
+        <section class="hero" aria-labelledby="hero-title">
+            <div class="logo-frame">
+                <img src="icon.png" alt="Пиксельная голова ящерицы HerpQuest" class="logo-frame__image" width="256" height="256">
+            </div>
+            <p class="eyebrow">ДОБРО ПОЖАЛОВАТЬ В ГЕРПЕТОРИУМ</p>
+            <h1 id="hero-title">HerpQuest</h1>
+            <p class="hero__subtitle">
+                Собирай рептилий, обустраивай террариумы и исследуй
+                дикие биомы в уютной пиксельной экспедиции.
+            </p>
+
+            <div class="actions">
+                <button type="button" id="playBtn" class="pixel-btn pixel-btn--primary">
+                    <span class="pixel-btn__icon" aria-hidden="true">▶</span>
+                    ИГРАТЬ
+                </button>
+                <button type="button" id="reviewBtn" class="pixel-btn pixel-btn--secondary">
+                    <span class="pixel-btn__icon" aria-hidden="true">★</span>
+                    ОСТАВИТЬ ОТЗЫВ
+                </button>
+                <p id="reviewState" class="review-state" hidden></p>
+            </div>
+
+            <p class="hero__hint">
+                <span aria-hidden="true">◈</span>
+                Работает в браузере · без установки · сохраняется автоматически
+            </p>
+        </section>
+
+        <section class="stats" aria-label="Коротко об игре">
+            <div class="stat">
+                <span class="stat__value">16+</span>
+                <span class="stat__label">видов рептилий</span>
+            </div>
+            <div class="stat">
+                <span class="stat__value">8</span>
+                <span class="stat__label">диких биомов</span>
+            </div>
+            <div class="stat">
+                <span class="stat__value stat__value--glyph">∞</span>
+                <span class="stat__label">террариумов</span>
+            </div>
+        </section>
+
+        <section class="reviews" id="reviews" aria-labelledby="reviews-title">
+            <div class="section-head">
+                <h2 id="reviews-title">ОТЗЫВЫ ИГРОКОВ</h2>
+                <span class="section-head__line" aria-hidden="true"></span>
+                <span class="count-chip" id="reviewCount">0</span>
+            </div>
+            <p class="reviews__mode" id="reviewsMode" hidden></p>
+            <div class="review-list" id="reviewList" aria-live="polite">
+                <div class="review-empty">Загружаем отзывы…</div>
+            </div>
+        </section>
+
+        <footer class="footer">
+            <p>HerpQuest · сделано с любовью к рептилиям и пикселям</p>
+            <p class="footer__note">Один отзыв на игрока. Спасибо, что играете!</p>
+        </footer>
+    </main>
+
+    <div class="modal" id="reviewModal" hidden>
+        <div class="modal__backdrop" data-close="reviewModal"></div>
+        <div class="modal__card" role="dialog" aria-modal="true" aria-labelledby="reviewTitle">
+            <button type="button" class="modal__close" data-close="reviewModal" aria-label="Закрыть окно отзыва">×</button>
+            <p class="eyebrow">ВАШ ГОЛОС</p>
+            <h2 id="reviewTitle">ОСТАВИТЬ ОТЗЫВ</h2>
+            <p class="modal__lead">
+                Расскажите, как прошла экспедиция. Отзыв можно оставить только один раз.
+            </p>
+
+            <form id="reviewForm" novalidate>
+                <fieldset class="rating-fieldset">
+                    <legend>ОЦЕНКА</legend>
+                    <div class="star-picker" id="starPicker" role="radiogroup" aria-label="Оценка от 1 до 5">
+                        <button type="button" class="star" data-value="1" role="radio" aria-checked="false" aria-label="1 из 5">★</button>
+                        <button type="button" class="star" data-value="2" role="radio" aria-checked="false" aria-label="2 из 5">★</button>
+                        <button type="button" class="star" data-value="3" role="radio" aria-checked="false" aria-label="3 из 5">★</button>
+                        <button type="button" class="star" data-value="4" role="radio" aria-checked="false" aria-label="4 из 5">★</button>
+                        <button type="button" class="star" data-value="5" role="radio" aria-checked="false" aria-label="5 из 5">★</button>
+                    </div>
+                    <p class="rating-hint" id="ratingHint">Нажмите на звезду</p>
+                </fieldset>
+
+                <label class="field">
+                    <span class="field__label">ИМЯ</span>
+                    <input id="reviewName" name="name" type="text" maxlength="40"
+                           autocomplete="nickname" placeholder="Путешественник" required>
+                </label>
+
+                <label class="field">
+                    <span class="field__label">ОТЗЫВ</span>
+                    <textarea id="reviewText" name="text" maxlength="600" rows="4"
+                              placeholder="Что понравилось? Что можно улучшить?" required></textarea>
+                </label>
+
+                <div class="form-foot">
+                    <span id="charCount" class="char-count">0 / 600</span>
+                    <span id="formError" class="form-error" role="alert"></span>
+                </div>
+
+                <button type="submit" id="submitReview" class="pixel-btn pixel-btn--primary pixel-btn--full">
+                    ОТПРАВИТЬ ОТЗЫВ
+                </button>
+                <p class="form-note">Отзыв нельзя изменить после отправки.</p>
+            </form>
+
+            <div id="alreadyReview" class="already-review" hidden>
+                <p class="already-review__stars" id="alreadyStars" aria-hidden="true">★★★★★</p>
+                <h3>Вы уже оставили отзыв — спасибо!</h3>
+                <p id="alreadyText">Ваш голос уже учтён. Спасибо, что играете в HerpQuest!</p>
+            </div>
+        </div>
+    </div>
+
+    <div class="game-overlay" id="gameOverlay" hidden>
+        <div class="game-stage">
+            <iframe id="gameFrame" title="HerpQuest — игра" allow="autoplay; fullscreen; gamepad; gyroscope; accelerometer" allowfullscreen></iframe>
+            <div class="game-loading" id="gameLoading">
+                <div class="loader" aria-hidden="true"></div>
+                <p class="game-loading__title">РАЗВЁРТЫВАЕМ ТЕРРАРИУМ</p>
+                <p class="game-loading__note">Первый запуск может занять несколько секунд</p>
+                <button type="button" class="pixel-btn pixel-btn--secondary pixel-btn--small" id="gameLoadingClose">
+                    ОТМЕНА
+                </button>
+            </div>
+            <button type="button" class="exit-game" id="exitGameBtn" aria-label="Выйти из игры">
+                ← ВЫЙТИ
+            </button>
+        </div>
+    </div>
+
+    <script src="config.js"></script>
+    <script src="app.js" defer></script>
+</body>
+</html>
