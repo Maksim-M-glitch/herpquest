@@ -15,6 +15,7 @@ const state = {
     myReview: null,
     submitting: false,
     gameLoaded: false,
+    gameStarted: false,
 };
 
 function readStore(key) {
@@ -574,11 +575,81 @@ async function loadReviews() {
    хостинге в подпапке (GitHub Pages: user.github.io/repo/), и на своём домене. */
 const GAME_URL = "game/index.html";
 let loadingTimer = 0;
+let readyPoll = 0;
 
 function hideGameLoading() {
     window.clearTimeout(loadingTimer);
+    window.clearInterval(readyPoll);
     const loading = $("#gameLoading");
     if (loading) loading.hidden = true;
+}
+
+/* Страница игры (pygbag) присылает «hq-game-ready», когда python запустил игру
+   и поднял canvas. Только тогда убираем свой экран загрузки. А «hq-progress»
+   переносит на наш экран настоящий процент скачивания рантайма. */
+window.addEventListener("message", (event) => {
+    const data = event.data;
+    if (!data || typeof data !== "object") return;
+    if (data.type === "hq-game-ready") {
+        state.gameLoaded = true;
+        hideGameLoading();
+        return;
+    }
+    if (data.type === "hq-progress") {
+        setGameProgress(data.percent);
+    }
+});
+
+/* Шкала на экране загрузки: до первого сообщения она «бежит» (неопределённость),
+   после — заполняется по фактическому проценту из iframe. */
+function setGameProgress(percent) {
+    const fill = $(".game-loading__bar span");
+    const note = $(".game-loading__note");
+    const value = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
+    if (fill) {
+        fill.style.animation = "none";
+        fill.style.transform = "none";
+        fill.style.width = Math.max(4, value) + "%";
+    }
+    if (note) {
+        note.textContent = value >= 99
+            ? "Запускаем игру…"
+            : `Загрузка ${value}% · террариум собирается`;
+    }
+}
+
+function resetGameProgress() {
+    const fill = $(".game-loading__bar span");
+    const note = $(".game-loading__note");
+    if (fill) {
+        fill.style.width = "";
+        fill.style.animation = "";
+    }
+    if (note) note.textContent = "Перед первым запуском игра скачивается (~20 секунд)";
+}
+
+/* Страховка на случай, если «hq-game-ready» потеряется (игрок обновил
+   родительскую страницу, браузер заблокировал postMessage и т. п.). Страница
+   игры лежит на том же домене, поэтому можно посмотреть её canvas напрямую:
+   как только python выставил размер больше пикселя, игра рисует и наш экран
+   загрузки больше не нужен. На чужом домене доступ к contentDocument бросит
+   исключение — тогда остаёмся на сообщениях. */
+function watchGameReady() {
+    window.clearInterval(readyPoll);
+    readyPoll = window.setInterval(() => {
+        const frame = $("#gameFrame");
+        let canvas = null;
+        try {
+            const doc = frame && frame.contentDocument;
+            canvas = doc ? doc.getElementById("canvas") : null;
+        } catch (error) {
+            canvas = null;
+        }
+        if (canvas && canvas.width > 1) {
+            state.gameLoaded = true;
+            hideGameLoading();
+        }
+    }, 700);
 }
 
 function openGame() {
@@ -587,24 +658,29 @@ function openGame() {
     overlay.hidden = false;
     document.body.classList.add("is-locked");
 
-    if (!state.gameLoaded) {
-        const loading = $("#gameLoading");
-        if (loading) loading.hidden = false;
-        window.clearTimeout(loadingTimer);
-        loadingTimer = window.setTimeout(() => {
-            const note = $(".game-loading__note");
-            if (note) note.textContent = "Игра всё ещё загружается. Проверьте соединение.";
-        }, 20000);
-
+    // src выставляем один раз: повторная запись перезапустила бы python.
+    if (!state.gameStarted) {
+        state.gameStarted = true;
+        resetGameProgress();
         frame.addEventListener("load", () => {
-            state.gameLoaded = true;
-            // pygbag рисует свой экран загрузки, поэтому не скрываем оверлей мгновенно.
-            window.setTimeout(hideGameLoading, 900);
+            // Документ игры загрузился, но python ещё поднимается — держим свой
+            // оверлей с прогрессом, иначе игрок смотрит на чёрный canvas.
+            window.clearTimeout(loadingTimer);
+            loadingTimer = window.setTimeout(() => {
+                const note = $(".game-loading__note");
+                if (note) note.textContent = "Игра всё ещё загружается. Проверьте соединение.";
+            }, 40000);
         }, { once: true });
         frame.src = frame.dataset.src || GAME_URL;
-    } else {
-        hideGameLoading();
     }
+
+    if (state.gameLoaded) {
+        hideGameLoading();
+        return;
+    }
+    watchGameReady();
+    const loading = $("#gameLoading");
+    if (loading) loading.hidden = false;
 }
 
 function closeGame() {
@@ -612,6 +688,7 @@ function closeGame() {
     if (!overlay || overlay.hidden) return;
     overlay.hidden = true;
     window.clearTimeout(loadingTimer);
+    window.clearInterval(readyPoll);
     if ($("#reviewModal").hidden) {
         document.body.classList.remove("is-locked");
     }

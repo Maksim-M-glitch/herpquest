@@ -10,7 +10,7 @@
     <link rel="apple-touch-icon" href="icon.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400..700&family=Tiny5&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -155,7 +155,10 @@
             <div class="game-loading" id="gameLoading">
                 <div class="loader" aria-hidden="true"></div>
                 <p class="game-loading__title">РАЗВЁРТЫВАЕМ ТЕРРАРИУМ</p>
-                <p class="game-loading__note">Первый запуск может занять несколько секунд</p>
+                <div class="game-loading__bar" role="progressbar" aria-label="Загрузка игры">
+                    <span></span>
+                </div>
+                <p class="game-loading__note">Перед первым запуском игра скачивается (~20 секунд)</p>
                 <button type="button" class="pixel-btn pixel-btn--secondary pixel-btn--small" id="gameLoadingClose">
                     ОТМЕНА
                 </button>

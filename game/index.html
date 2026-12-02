@@ -43,6 +43,9 @@ async def custom_site():
         async with platform.fopen("herpquest.apk", "rb") as archive:
             with zipfile.ZipFile(archive) as zip_ref:
                 zip_ref.extractall(appdir.as_posix())
+    # Архив берём относительным путём (как и сама страница): он лежит рядом с
+    # index.html внутри game/, поэтому работает и на своём домене, и в подпапке
+    # GitHub Pages (/herpquest/game/herpquest.tar.gz) без абсолютных URL.
     else:
         import tarfile
         async with platform.fopen("herpquest.tar.gz", "rb") as archive:
@@ -64,19 +67,35 @@ async def custom_site():
     # before a gesture is recorded ( touch or click )
 
     # test/wait user media interaction
-    if not platform.window.MM.UME:
+    # Звук в браузере разблокируется только после жеста (user media engagement),
+    # но ждать клика нельзя: при autorun игрок видит чёрный экран и уходит.
+    # Ждём не дольше 3 секунд, дальше стартуем без звука — он включится сам
+    # после первого касания. Если медиа-менеджера нет вовсе (в WASM-сборке
+    # отсутствует pygame.mixer), ждать нечего.
+    async def hq_ume_ready():
+        try:
+            return bool(platform.window.MM.UME)
+        except Exception:
+            return True
+
+    if not await hq_ume_ready():
 
         # now that apk is mounted we have access to font cache
         # but we need to fill __file__ that is not yet set
         __import__(__name__).__file__ = main
 
         # now make a prompt
-        msg  = "Нажмите или коснитесь экрана, чтобы включить звук и начать игру"
-        platform.window.infobox.innerText = msg
-        print("\n"*4, f"    * Waiting for media user engagement. {msg} *" , "\n"*4)
+        msg = "Коснитесь экрана, чтобы включить звук"
+        try:
+            platform.window.infobox.innerText = msg
+        except Exception:
+            pass
+        print("\n"*2, f"    * Waiting for media user engagement: {msg} *", "\n"*2)
 
-        while not platform.window.MM.UME:
+        for _ in range(30):
             await asyncio.sleep(.1)
+            if await hq_ume_ready():
+                break
 
     # start async top level machinery if not started and add a console in any case if requested.
     await TopLevel_async_handler.start_toplevel(platform.shell, console=window.python.config.debug)
@@ -156,12 +175,18 @@ config = {
     user_canvas : 0,
     user_canvas_managed : 0,
     gui_divider : 2,
+    /* 0 = стартовать сразу, без «кликните, чтобы запустить»: скрытая кнопка
+       разблокировки выглядела как чёрный экран. */
     ume_block : 0,
     can_close : 0,
     archive : "herpquest",
     gui_debug : 2,
     cdn : "https://pygame-web.github.io/cdn/0.9.3/",
-    autorun : 0,
+    /* autorun=1: python стартует сам, как только загрузился рантайм.
+       pygbag подставляет сюда «0» (cookiecutter.autorun в app.py) — с нулём
+       игра ждёт действия игрока, и на GitHub Pages это выглядит как зависший
+       чёрный экран. Пишем значение явно, чтобы поведение не зависело от CLI. */
+    autorun : 1,
     PYBUILD : "3.12",
     fb_ar   :  __gameW / __gameH,
     fb_width : String(__gameW),
@@ -198,19 +223,92 @@ function show_infobox() {
     <link rel="icon" type="image/png" href="favicon.png" sizes="16x16">
 
     <style>
-        #status {
-            display: inline-block;
-            vertical-align: top;
-            margin-top: 20px;
-            margin-left: 30px;
+        /* Видимая панель загрузки вместо пустого чёрного фона. */
+        /* pygbag прячет #transfer, как только начинает грузить python, и на
+           экране остаётся пустой фон. Свой оверлей не зависит от pygbag и
+           висит до первого настоящего кадра игры. */
+        #hq-boot {
+            position: fixed;
+            inset: 0;
+            z-index: 999996;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: radial-gradient(circle at 50% 38%, #12251a, #0b1510 72%);
+            font-family: "Trebuchet MS", Arial, sans-serif;
+        }
+
+        #hq-boot[hidden] { display: none !important; }
+
+        /* Штатную полосу pygbag не показываем: загрузку рисует #hq-boot. */
+        #transfer { display: none !important; }
+
+        .hq-loader {
+            width: min(430px, calc(100% - 48px));
+            padding: 22px 24px;
+            border: 3px solid #5f9d6b;
+            background: #12251a;
+            box-shadow: 0 0 0 4px #07100b;
+            color: #d7f5d9;
+            text-align: center;
+        }
+
+        .hq-loader__title {
+            margin: 0 0 14px;
+            font-size: 15px;
             font-weight: bold;
-            color: rgb(120, 120, 120);
+            letter-spacing: 0.16em;
+        }
+
+        .hq-loader__note {
+            margin: 9px 0 0;
+            color: #6f9177;
+            font-size: 13px;
+        }
+
+        #status {
+            display: block;
+            margin: 12px 0 0;
+            color: #8fb89a;
+            font-size: 13px;
         }
 
         #progress {
-            height: 20px;
-            width: 300px;
+            display: block;
+            width: 100%;
+            height: 18px;
+            border: 2px solid #5f9d6b;
+            border-radius: 0;
+            background: #07100b;
+            appearance: none;
+            -webkit-appearance: none;
         }
+
+        /* Наша шкала: пока процент неизвестен — «бежит», потом заполняется. */
+        .hq-loader__bar {
+            position: relative;
+            height: 18px;
+            border: 2px solid #5f9d6b;
+            background: #07100b;
+            overflow: hidden;
+        }
+
+        .hq-loader__bar span {
+            position: absolute;
+            inset: 0 auto 0 0;
+            width: 100%;
+            background: #2f6b41;
+            animation: hq-boot-sweep 1.4s steps(14) infinite;
+        }
+
+        @keyframes hq-boot-sweep {
+            from { transform: translateX(-100%); }
+            to { transform: translateX(100%); }
+        }
+
+        #progress::-webkit-progress-bar { background: #07100b; }
+        #progress::-webkit-progress-value { background: #4fbe75; }
+        #progress::-moz-progress-bar { background: #4fbe75; }
 
         #infobox {
             position: fixed; /* center relative to viewport */
@@ -222,11 +320,45 @@ function show_infobox() {
             font-weight: bold;
             padding: 12px 24px;
  /*           display: none; */
-            z-index: 999999;
+            /* Ниже #hq-boot: пока идёт загрузка, наши сообщения главнее,
+               но если pygbag покажет ошибку после старта — она будет видна. */
+            z-index: 999995;
         }
         div.emscripten { text-align: center; }
         div.emscripten_border { border: 1px solid black; }
         div.thick_border { border: 4px solid black; }
+
+        /* Видимое сообщение об ошибке вместо чёрного экрана. */
+        #hq-error {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 999998;
+            width: min(520px, calc(100% - 32px));
+            padding: 18px 22px;
+            border: 3px solid #e88a7a;
+            background: #1b1210;
+            box-shadow: 0 0 0 4px #07100b;
+            color: #ffd9d1;
+            font-family: "Trebuchet MS", Arial, sans-serif;
+            text-align: center;
+        }
+
+        #hq-error p { margin: 0; }
+
+        #hq-error-text {
+            font-size: 17px;
+            font-weight: bold;
+            line-height: 1.4;
+            overflow-wrap: anywhere;
+        }
+
+        #hq-error .hq-error__hint {
+            margin-top: 10px;
+            color: #c9a49c;
+            font-size: 14px;
+        }
 
         /* the canvas *must not* have any border or padding, or mouse coords will be wrong */
         /* average size of droid screen 470dp x 320dp  */
@@ -315,17 +447,132 @@ function show_infobox() {
 */
     </script>
 
-    <script src="https://pygame-web.github.io/cdn/0.9.3//browserfs.min.js"></script>
+    <!-- CDN pygbag 0.9.3 больше не отдаёт browserfs.min.js (404), а загрузчик
+         всё равно монтирует архив своими средствами: лишний скрипт не тянем. -->
+    <script>
+        // ------------------------------------------------------------------
+        // Любая ошибка загрузки должна быть видна на экране, а не только в
+        // консоли разработчика: иначе игрок получает чёрный экран.
+        // ------------------------------------------------------------------
+        function hq_is_benign(message) {
+            // Service worker с чужого домена, автоплей звука и прочие
+            // «мягкие» отказы не мешают игре — не пугаем ими игрока.
+            const text = String(message || "").toLowerCase();
+            return text.includes("serviceworker")
+                || text.includes("service worker")
+                || text.includes("notallowederror")
+                || text.includes("audiocontext")
+                || text.includes("play() request");
+        }
+
+        function hq_report(message) {
+            const box = document.getElementById("hq-error");
+            const text = document.getElementById("hq-error-text");
+            if (!box || !text) return;
+            if (hq_is_benign(message)) return;
+            text.textContent = String(message).slice(0, 400);
+            box.hidden = false;
+        }
+
+        window.hq_report = hq_report;
+
+        window.addEventListener("error", (event) => {
+            hq_report("Ошибка загрузки: " + (event.message || "неизвестная"));
+        });
+
+        window.addEventListener("unhandledrejection", (event) => {
+            const reason = event.reason && event.reason.message
+                ? event.reason.message
+                : event.reason;
+            hq_report("Ошибка загрузки: " + reason);
+        });
+
+        // Процент загрузки: pygbag двигает <progress>, но сам ничего не пишет
+        // словами, поэтому считаем сами — иначе виден только чёрный фон.
+        (function hqProgress() {
+            let last = -1;
+            window.setInterval(() => {
+                // Ищем элементы внутри тика: скрипт стоит в <head>, до разметки.
+                const bar = document.getElementById("progress");
+                const note = document.getElementById("hq-progress-note");
+                const fill = document.querySelector("#hq-boot .hq-loader__bar span");
+                if (!note) return;
+                const canvas = document.getElementById("canvas");
+                if (canvas && canvas.width > 1) return;
+                const total = Number(bar && bar.max) || 100;
+                const done = Math.max(0, Math.min(total, Number(bar && bar.value) || 0));
+                // pygbag держит value=0 до самого конца, поэтому до готовности
+                // показываем «бегущую» полосу, а не честный ноль процентов.
+                const percent = done > 0 ? Math.round((done * 100) / total) : 0;
+                note.textContent = percent >= 99
+                    ? "Почти готово: запускаем игру…"
+                    : percent > 0
+                        ? `Загрузка ${percent}% · первый запуск занимает ~20 секунд`
+                        : "Собираем террариум: качаем python-рантайм…";
+                if (fill && percent > 0) {
+                    fill.style.animation = "none";
+                    fill.style.transform = "none";
+                    fill.style.background = "#4fbe75";
+                    fill.style.width = Math.max(4, percent) + "%";
+                }
+                if (percent === last) return;
+                last = percent;
+                // страница-обёртка показывает тот же процент на своём экране
+                if (window.parent && window.parent !== window) {
+                    window.parent.postMessage({ type: "hq-progress", percent }, "*");
+                }
+            }, 350);
+        })();
+
+        (function hqWatchdog() {
+            let ticks = 0;
+            const timer = window.setInterval(() => {
+                const canvas = document.getElementById("canvas");
+                if (!canvas) return;
+                if (canvas.width > 1) {
+                    // python запустил игру и поднял canvas — ошибки больше нет
+                    window.clearInterval(timer);
+                    const box = document.getElementById("hq-error");
+                    if (box) box.hidden = true;
+                    const boot = document.getElementById("hq-boot");
+                    if (boot) boot.hidden = true;
+                    // сообщаем странице-обёртке, что игру можно показывать
+                    if (window.parent && window.parent !== window) {
+                        window.parent.postMessage({ type: "hq-game-ready" }, "*");
+                    }
+                    return;
+                }
+                // пока идёт загрузка (виден #transfer), паниковать рано:
+                // 20 МБ рантайма на слабом канале качаются долго.
+                const transfer = document.getElementById("transfer");
+                if (transfer && !transfer.hidden) return;
+                ticks += 1;
+                if (ticks === 120) {
+                    hq_report("Игра долго не запускается. Подождите ещё немного "
+                        + "или обновите страницу.");
+                }
+            }, 500);
+        })();
+    </script>
 
 </head>
 
 <body>
 
-    <div id="transfer" align=center>
-<!--        <div class="spinner" id='spinner'></div> -->
-        <div class="emscripten" id="status">Downloading...</div>
-        <div class="emscripten">
-            <progress value="0" max="100" id="progress"></progress>
+    <!-- #transfer/#status/#progress нужны самому pygbag (он пишет туда прогресс),
+         но показываем мы свой оверлей: pygbag скрывает #transfer слишком рано. -->
+    <div id="transfer" hidden>
+        <div class="emscripten" id="status">Загрузка…</div>
+        <progress value="0" max="100" id="progress"></progress>
+    </div>
+
+    <div id="hq-boot">
+        <div class="hq-loader">
+            <p class="hq-loader__title">РАЗВЁРТЫВАЕМ ТЕРРАРИУМ</p>
+            <div class="hq-loader__bar"><span></span></div>
+            <p class="hq-loader__note" id="hq-progress-note">
+                Первый запуск занимает около 20 секунд
+            </p>
         </div>
     </div>
 
@@ -343,7 +590,14 @@ height="720px"
     oncontextmenu="event.preventDefault()" tabindex=1 hidden>
     </canvas>
 
-    <div id="infobox">Loading, please wait ...</div>
+    <div id="infobox">Загружаем террариум…</div>
+
+    <div id="hq-error" hidden>
+        <p id="hq-error-text"></p>
+        <p class="hq-error__hint">
+            Обновите страницу. Если игра всё равно не открывается — напишите об этом в отзывах.
+        </p>
+    </div>
 
     <div id=html></div>
 
