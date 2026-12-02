@@ -576,12 +576,23 @@ async function loadReviews() {
 const GAME_URL = "game/index.html";
 let loadingTimer = 0;
 let readyPoll = 0;
+let readyDeadline = 0;
 
 function hideGameLoading() {
     window.clearTimeout(loadingTimer);
+    window.clearTimeout(readyDeadline);
     window.clearInterval(readyPoll);
     const loading = $("#gameLoading");
     if (loading) loading.hidden = true;
+}
+
+/* Единая точка «игра поехала»: снимаем свой экран загрузки и запоминаем это,
+   чтобы при повторном открытии он больше не появлялся. */
+function markGameReady(reason) {
+    if (state.gameLoaded) return;
+    state.gameLoaded = true;
+    if (reason) console.info("game ready:", reason);
+    hideGameLoading();
 }
 
 /* Страница игры (pygbag) присылает «hq-game-ready», когда python запустил игру
@@ -589,10 +600,15 @@ function hideGameLoading() {
    переносит на наш экран настоящий процент скачивания рантайма. */
 window.addEventListener("message", (event) => {
     const data = event.data;
+    // python (game_main.py) шлёт короткую строку, шаблон pygbag — объект;
+    // принимаем оба варианта, иначе оверлей так и остаётся на экране.
+    if (data === "hq-game-ready") {
+        markGameReady("postMessage:python");
+        return;
+    }
     if (!data || typeof data !== "object") return;
     if (data.type === "hq-game-ready") {
-        state.gameLoaded = true;
-        hideGameLoading();
+        markGameReady("postMessage:" + (data.source || "pygbag"));
         return;
     }
     if (data.type === "hq-progress") {
@@ -630,26 +646,71 @@ function resetGameProgress() {
 
 /* Страховка на случай, если «hq-game-ready» потеряется (игрок обновил
    родительскую страницу, браузер заблокировал postMessage и т. п.). Страница
-   игры лежит на том же домене, поэтому можно посмотреть её canvas напрямую:
-   как только python выставил размер больше пикселя, игра рисует и наш экран
-   загрузки больше не нужен. На чужом домене доступ к contentDocument бросит
-   исключение — тогда остаёмся на сообщениях. */
+   игры лежит на том же домене, поэтому в её DOM можно заглянуть напрямую.
+
+   Ждать canvas.width > 1 бессмысленно: canvas создаётся внутри вложенного
+   iframe pygbag и остаётся 1×1, пока python компилируется, — а заставка всё
+   это время закрывает экран. Поэтому прячем свой экран загрузки, как только
+   в игре появился <canvas>, докачался herpquest.tar.gz или сама игра скрыла
+   свой #hq-boot. На чужом домене contentDocument бросит исключение — тогда
+   остаёмся на postMessage. */
+function gameFrameDoc() {
+    const frame = $("#gameFrame");
+    try {
+        const doc = frame && frame.contentDocument;
+        if (!doc) return null;
+        const href = doc.location && doc.location.href;
+        if (!href || href === "about:blank") return null;
+        return doc;
+    } catch (error) {
+        return null;
+    }
+}
+
+function findGameCanvas(doc) {
+    if (!doc) return null;
+    const own = doc.getElementById("canvas");
+    if (own) return own;
+    try {
+        // pygbag поднимает python во вложенном #iframe — canvas там.
+        const inner = doc.getElementById("iframe");
+        const innerDoc = inner && inner.contentDocument;
+        return innerDoc ? innerDoc.getElementById("canvas") : null;
+    } catch (error) {
+        return null;
+    }
+}
+
+function archiveFetched(doc) {
+    try {
+        const entries = doc.defaultView.performance
+            .getEntriesByType("resource") || [];
+        return entries.some((entry) =>
+            /herpquest\.tar\.gz/.test(entry.name) && entry.responseEnd > 0);
+    } catch (error) {
+        return false;
+    }
+}
+
 function watchGameReady() {
     window.clearInterval(readyPoll);
     readyPoll = window.setInterval(() => {
-        const frame = $("#gameFrame");
-        let canvas = null;
-        try {
-            const doc = frame && frame.contentDocument;
-            canvas = doc ? doc.getElementById("canvas") : null;
-        } catch (error) {
-            canvas = null;
+        if (state.gameLoaded) return;
+        const doc = gameFrameDoc();
+        if (!doc) return;
+        const boot = doc.getElementById("hq-boot");
+        if (boot && boot.hidden) {
+            markGameReady("hq-boot hidden");
+            return;
         }
-        if (canvas && canvas.width > 1) {
-            state.gameLoaded = true;
-            hideGameLoading();
+        if (findGameCanvas(doc)) {
+            markGameReady("canvas");
+            return;
         }
-    }, 700);
+        if (archiveFetched(doc)) {
+            markGameReady("archive");
+        }
+    }, 400);
 }
 
 function openGame() {
@@ -679,6 +740,10 @@ function openGame() {
         return;
     }
     watchGameReady();
+    // Жёсткий предел: даже если ни сообщения, ни canvas, ни докачанного архива
+    // нет, через 8 секунд показываем игру. Заставка не должна висеть вечно.
+    window.clearTimeout(readyDeadline);
+    readyDeadline = window.setTimeout(() => markGameReady("deadline"), 8000);
     const loading = $("#gameLoading");
     if (loading) loading.hidden = false;
 }
@@ -688,6 +753,7 @@ function closeGame() {
     if (!overlay || overlay.hidden) return;
     overlay.hidden = true;
     window.clearTimeout(loadingTimer);
+    window.clearTimeout(readyDeadline);
     window.clearInterval(readyPoll);
     if ($("#reviewModal").hidden) {
         document.body.classList.remove("is-locked");

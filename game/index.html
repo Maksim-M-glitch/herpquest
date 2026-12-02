@@ -497,7 +497,11 @@ function show_infobox() {
                 const note = document.getElementById("hq-progress-note");
                 const fill = document.querySelector("#hq-boot .hq-loader__bar span");
                 if (!note) return;
-                const canvas = document.getElementById("canvas");
+                // canvas живёт во вложенном #iframe pygbag, поэтому ищем
+                // рекурсивно: иначе процент бежит поверх уже запущенной игры
+                const canvas = typeof hq_find_canvas === "function"
+                    ? hq_find_canvas()
+                    : document.getElementById("canvas");
                 if (canvas && canvas.width > 1) return;
                 const total = Number(bar && bar.max) || 100;
                 const done = Math.max(0, Math.min(total, Number(bar && bar.value) || 0));
@@ -524,32 +528,108 @@ function show_infobox() {
             }, 350);
         })();
 
+        // ------------------------------------------------------------------
+        // Готовность игры
+        // ------------------------------------------------------------------
+        // Python работает не в этом документе, а внутри вложенного #iframe
+        // (pygbag грузит туда empty.html и поднимает рантайм), поэтому
+        // document.getElementById("canvas") здесь всегда null — именно из-за
+        // этого заставка «Развёртываем террариум» не исчезала никогда.
+        function hq_find_canvas() {
+            const look = (doc) => {
+                if (!doc) return null;
+                const own = doc.getElementById("canvas");
+                if (own) return own;
+                let inner = null;
+                try {
+                    inner = doc.getElementById("iframe");
+                } catch (error) {
+                    return null;
+                }
+                return inner ? look(inner.contentDocument) : null;
+            };
+            try {
+                return look(document);
+            } catch (error) {
+                return null;
+            }
+        }
+
+        let hq_ready = false;
+
+        // Идемпотентно: снимаем свою заставку и говорим странице-обёртке, что
+        // её экран загрузки больше не нужен. Зовётся из python (game_main.py,
+        // сразу после первого pygame.display.flip) и из наблюдателя ниже.
+        function hq_game_ready(source) {
+            if (hq_ready) return;
+            hq_ready = true;
+            const boot = document.getElementById("hq-boot");
+            if (boot) {
+                boot.hidden = true;
+                boot.style.display = "none";
+            }
+            const transfer = document.getElementById("transfer");
+            if (transfer) transfer.hidden = true;
+            const error = document.getElementById("hq-error");
+            if (error) error.hidden = true;
+            if (window.parent && window.parent !== window) {
+                try {
+                    window.parent.postMessage(
+                        { type: "hq-game-ready", source: source || "pygbag" }, "*");
+                } catch (e) {
+                    // родителей нет (страница открыта напрямую) — не беда
+                }
+            }
+            console.log("hq: game ready (" + source + ")");
+        }
+
+        window.hqGameReady = hq_game_ready;
+
         (function hqWatchdog() {
             let ticks = 0;
+            let doneAt = 0;
+            const started = Date.now();
             const timer = window.setInterval(() => {
-                const canvas = document.getElementById("canvas");
-                if (!canvas) return;
-                if (canvas.width > 1) {
-                    // python запустил игру и поднял canvas — ошибки больше нет
+                // python уже отметился через pygame.display.flip
+                if (hq_ready) {
                     window.clearInterval(timer);
-                    const box = document.getElementById("hq-error");
-                    if (box) box.hidden = true;
-                    const boot = document.getElementById("hq-boot");
-                    if (boot) boot.hidden = true;
-                    // сообщаем странице-обёртке, что игру можно показывать
-                    if (window.parent && window.parent !== window) {
-                        window.parent.postMessage({ type: "hq-game-ready" }, "*");
-                    }
                     return;
                 }
-                // пока идёт загрузка (виден #transfer), паниковать рано:
-                // 20 МБ рантайма на слабом канале качаются долго.
+                const canvas = hq_find_canvas();
+                if (canvas && canvas.width > 1) {
+                    window.clearInterval(timer);
+                    hq_game_ready("canvas");
+                    return;
+                }
+                // Загрузка рантайма закончилась (pygbag скрыл #transfer или
+                // досчитал <progress>): python стартует вот-вот, но если за
+                // 8 секунд кадра так и нет — всё равно отдаём экран игре,
+                // чтобы заставка не висела поверх чёрного экрана.
                 const transfer = document.getElementById("transfer");
-                if (transfer && !transfer.hidden) return;
-                ticks += 1;
-                if (ticks === 120) {
-                    hq_report("Игра долго не запускается. Подождите ещё немного "
-                        + "или обновите страницу.");
+                const bar = document.getElementById("progress");
+                const downloaded = (transfer && transfer.hidden)
+                    || (bar && Number(bar.value) >= Number(bar.max) - 0.5
+                        && Number(bar.max) > 0);
+                if (downloaded) {
+                    if (!doneAt) doneAt = Date.now();
+                    if (Date.now() - doneAt > 8000) {
+                        window.clearInterval(timer);
+                        hq_game_ready("deadline");
+                        return;
+                    }
+                } else {
+                    // пока идёт загрузка, паниковать рано: 20 МБ рантайма
+                    // на слабом канале качаются долго.
+                    ticks += 1;
+                    if (ticks === 120) {
+                        hq_report("Игра долго не запускается. Подождите ещё "
+                            + "немного или обновите страницу.");
+                    }
+                }
+                // совсем крайний случай: сеть «висит», загрузка не двигается
+                if (Date.now() - started > 90000) {
+                    window.clearInterval(timer);
+                    hq_game_ready("timeout");
                 }
             }, 500);
         })();
