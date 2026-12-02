@@ -161,20 +161,36 @@ asyncio.run( custom_site() )
 
 // this dict is available under PyConfig.config from __main__
 
-// Размер framebuffer под текущий viewport. Ограничение в 1600x1000
-// сохраняет пропорции и не заставляет телефон рендерить лишние пиксели.
+// Физический размер framebuffer'а. Обязан совпадать с тем, что считает
+// herpquest_py/main.py (browser_window_size): pygbag при каждом resize
+// «восстанавливает» canvas из config.fb_width/fb_height, и при расхождении
+// картинка после поворота экрана поедет. Ограничение 2560x1600 щадит WASM на
+// 4K-мониторах, пропорции при этом сохраняются.
+window.hq_fb_size = function (width, height) {
+    const fit = Math.min(1, 2560 / width, 1600 / height);
+    return [
+        Math.max(320, Math.round(width * fit)),
+        Math.max(420, Math.round(height * fit))
+    ];
+};
+
+// Размер framebuffer под текущий viewport. Никакого «комфортного» уменьшения:
+// поверхность совпадает с окном, поэтому canvas заполняет экран целиком.
 const __vw = Math.max(1, Math.round(window.innerWidth || 1280));
 const __vh = Math.max(1, Math.round(window.innerHeight || 720));
-const __fit = Math.min(1, 1600 / __vw, 1000 / __vh);
-const __gameW = Math.max(320, Math.round(__vw * __fit));
-const __gameH = Math.max(420, Math.round(__vh * __fit));
+const __fb = window.hq_fb_size(__vw, __vh);
+const __gameW = __fb[0];
+const __gameH = __fb[1];
 
 config = {
     xtermjs : "1" ,
     _sdl2 : "canvas",
     user_canvas : 0,
     user_canvas_managed : 0,
-    gui_divider : 2,
+    /* gui_divider 2 (значение pygbag по умолчанию) рисует canvas на половине
+       окна и центрирует его — на ПК это выглядело как маленькое окно игры в
+       чёрной рамке. 1 = canvas занимает весь viewport. */
+    gui_divider : 1,
     /* 0 = стартовать сразу, без «кликните, чтобы запустить»: скрытая кнопка
        разблокировки выглядела как чёрный экран. */
     ume_block : 0,
@@ -362,25 +378,39 @@ function show_infobox() {
 
         /* the canvas *must not* have any border or padding, or mouse coords will be wrong */
         /* average size of droid screen 470dp x 320dp  */
+        /* Размер в пикселях viewport выставляет hq_fit_canvas() с !important:
+           pygbag сам пишет в style width/height по пропорциям framebuffer'а и
+           центрирует canvas — именно из-за этого игра оказывалась маленьким
+           окном в чёрной рамке. w/h в CSS — запасной вариант до старта JS. */
         canvas.emscripten {
             border: 0px none;
             background-color: #0b1510;
-            width: 100%;
-            height: 100%;
+            width: 100vw;
+            height: 100vh;
             z-index: 5;
 
             padding: 0;
             margin: 0 auto;
 
-            position: absolute;
+            position: fixed;
             top: 0;
-            bottom: 0;
+            bottom: auto;
             left: 0;
-            right: 0;
+            right: auto;
 
             image-rendering: pixelated;
             image-rendering: crisp-edges;
             touch-action: none;
+        }
+
+        /* Вложенный iframe pygbag раньше был фиксированных 470px: внутренний
+           документ тоже растягиваем на весь экран, иначе любое его содержимое
+           (включая canvas в режиме отладки) живёт в маленьком окошке. */
+        #box { width: 100vw; height: 100vh; }
+        #iframe {
+            width: 100vw !important;
+            height: 100vh !important;
+            border: 0;
         }
 
         html, body {
@@ -554,6 +584,107 @@ function show_infobox() {
                 return null;
             }
         }
+
+        // ------------------------------------------------------------------
+        // Canvas на весь экран
+        // ------------------------------------------------------------------
+        // pygbag пишет canvas'у инлайновые width/height по пропорциям
+        // framebuffer'а и центрирует его (margin:auto): на широком мониторе
+        // это выглядело как маленькое окно игры в чёрной рамке, а на телефоне
+        // могло обрезать картинку. Здесь canvas получает ровно размер viewport
+        // с приоритетом !important — он перебивает и CSS, и style от pygbag.
+        function hq_viewport() {
+            const visual = window.visualViewport;
+            const width = Math.max(1, Math.round(
+                window.innerWidth || (visual && visual.width) || 1));
+            const height = Math.max(1, Math.round(
+                window.innerHeight || (visual && visual.height) || 1));
+            return [width, height];
+        }
+
+        function hq_size_node(node, width, height) {
+            if (!node || !node.style) return;
+            const cssWidth = width + "px";
+            const cssHeight = height + "px";
+            // Уже наш размер? Ничего не трогаем: иначе каждые полсекунды
+            // браузер пересчитывал бы стили без причины.
+            if (node.style.getPropertyValue("width") === cssWidth
+                && node.style.getPropertyValue("height") === cssHeight
+                && node.style.getPropertyPriority("width") === "important"
+                && node.style.getPropertyValue("position") === "fixed") {
+                return;
+            }
+            node.style.setProperty("width", cssWidth, "important");
+            node.style.setProperty("height", cssHeight, "important");
+            node.style.setProperty("position", "fixed", "important");
+            node.style.setProperty("left", "0px", "important");
+            node.style.setProperty("top", "0px", "important");
+            node.style.setProperty("right", "auto", "important");
+            node.style.setProperty("bottom", "auto", "important");
+            node.style.setProperty("margin", "0px", "important");
+        }
+
+        function hq_fit_canvas() {
+            const size = hq_viewport();
+            // pygbag при каждом resize возвращает canvas'у физический размер
+            // из config.fb_width/fb_height: держим их равными нашему
+            // framebuffer'у (см. browser_window_size в herpquest_py/main.py).
+            try {
+                const runtime = window.Module;
+                if (runtime && runtime.config && window.hq_fb_size) {
+                    const fb = window.hq_fb_size(size[0], size[1]);
+                    runtime.config.fb_width = String(fb[0]);
+                    runtime.config.fb_height = String(fb[1]);
+                    runtime.config.fb_ar = fb[0] / fb[1];
+                }
+            } catch (error) {
+                // рантайм pygbag ещё не создан — повторит интервал ниже
+            }
+            const frame = document.getElementById("iframe");
+            hq_size_node(frame, size[0], size[1]);
+            hq_size_node(hq_find_canvas(), size[0], size[1]);
+            try {
+                // canvas может оказаться во вложенном документе (same-origin)
+                if (frame && frame.contentDocument) {
+                    hq_size_node(frame.contentDocument.getElementById("canvas"),
+                        size[0], size[1]);
+                }
+            } catch (error) {
+                // cross-origin empty.html: у него своя вёрстка
+            }
+        }
+
+        window.hq_fit_canvas = hq_fit_canvas;
+        hq_fit_canvas();
+        window.addEventListener("resize", hq_fit_canvas);
+        window.addEventListener("orientationchange", () => {
+            hq_fit_canvas();
+            window.setTimeout(hq_fit_canvas, 250);
+        });
+        document.addEventListener("fullscreenchange", hq_fit_canvas);
+        if (window.visualViewport) {
+            window.visualViewport.addEventListener("resize", hq_fit_canvas);
+        }
+        // Страховка на случай, если pygbag перепишет style позже нас.
+        window.setInterval(hq_fit_canvas, 500);
+
+        // ------------------------------------------------------------------
+        // Признаки устройства для python (herpquest_py/paths.py)
+        // ------------------------------------------------------------------
+        // Сенсорный экран и портретную ориентацию из python не проверить
+        // ('ontouchstart' in window), поэтому считаем в JS и обновляем при
+        // повороте экрана: от этих флагов зависит сенсорная схема управления.
+        function hq_update_touch_flags() {
+            window.hqTouchDevice = ("ontouchstart" in window)
+                || (navigator.maxTouchPoints || 0) > 0
+                || !!(window.matchMedia
+                    && window.matchMedia("(pointer: coarse)").matches);
+            window.hqPortrait = window.innerHeight > window.innerWidth;
+        }
+
+        hq_update_touch_flags();
+        window.addEventListener("resize", hq_update_touch_flags);
+        window.addEventListener("orientationchange", hq_update_touch_flags);
 
         let hq_ready = false;
 
