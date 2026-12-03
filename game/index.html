@@ -162,20 +162,24 @@ asyncio.run( custom_site() )
 // this dict is available under PyConfig.config from __main__
 
 // Физический размер framebuffer'а. Обязан совпадать с тем, что считает
-// herpquest_py/main.py (browser_window_size): pygbag при каждом resize
+// herpquest_py/main.py (web_frame_size): pygbag при каждом resize
 // «восстанавливает» canvas из config.fb_width/fb_height, и при расхождении
-// картинка после поворота экрана поедет. Ограничение 2560x1600 щадит WASM на
-// 4K-мониторах, пропорции при этом сохраняются.
+// картинка после поворота экрана поедет.
+//
+// Рендер идёт в кадр не больше 960x540, а растягивает его браузер
+// (image-rendering: pixelated): WASM больше не блитит полноэкранные слои
+// природы на 2-8 Мп, поэтому FPS в лесу держится, а звук не рвётся.
+// Коэффициент 0.5 — та же база, что и ui.PIXEL_DOWNSCALE на ПК.
 window.hq_fb_size = function (width, height) {
-    const fit = Math.min(1, 2560 / width, 1600 / height);
+    const fit = Math.min(0.5, 960 / width, 540 / height);
     return [
-        Math.max(320, Math.round(width * fit)),
-        Math.max(420, Math.round(height * fit))
+        Math.max(1, Math.round(width * fit)),
+        Math.max(1, Math.round(height * fit))
     ];
 };
 
-// Размер framebuffer под текущий viewport. Никакого «комфортного» уменьшения:
-// поверхность совпадает с окном, поэтому canvas заполняет экран целиком.
+// Размер framebuffer под текущий viewport: маленький кадр, растянутый CSS на
+// весь экран.
 const __vw = Math.max(1, Math.round(window.innerWidth || 1280));
 const __vh = Math.max(1, Math.round(window.innerHeight || 720));
 const __fb = window.hq_fb_size(__vw, __vh);
@@ -626,13 +630,21 @@ function show_infobox() {
 
         function hq_fit_canvas() {
             const size = hq_viewport();
+            const canvasNode = hq_find_canvas();
             // pygbag при каждом resize возвращает canvas'у физический размер
-            // из config.fb_width/fb_height: держим их равными нашему
-            // framebuffer'у (см. browser_window_size в herpquest_py/main.py).
+            // из config.fb_width/fb_height. Источник истины — Python
+            // (herpquest_py/main.py, web_frame_size): он и ставит поверхность
+            // игры через set_mode. Поэтому, если canvas уже нарисован, копируем
+            // его реальный размер, а не пересчитываем из viewport: иначе на
+            // узких/низких экранах (клампы раскладки) JS и Python разошлись бы
+            // на пару пикселей и SDL пересоздавал бы поверхность каждый resize.
             try {
                 const runtime = window.Module;
                 if (runtime && runtime.config && window.hq_fb_size) {
-                    const fb = window.hq_fb_size(size[0], size[1]);
+                    const fb = (canvasNode && canvasNode.width > 1
+                                && canvasNode.height > 1)
+                        ? [canvasNode.width, canvasNode.height]
+                        : window.hq_fb_size(size[0], size[1]);
                     runtime.config.fb_width = String(fb[0]);
                     runtime.config.fb_height = String(fb[1]);
                     runtime.config.fb_ar = fb[0] / fb[1];
@@ -642,7 +654,7 @@ function show_infobox() {
             }
             const frame = document.getElementById("iframe");
             hq_size_node(frame, size[0], size[1]);
-            hq_size_node(hq_find_canvas(), size[0], size[1]);
+            hq_size_node(canvasNode, size[0], size[1]);
             try {
                 // canvas может оказаться во вложенном документе (same-origin)
                 if (frame && frame.contentDocument) {
