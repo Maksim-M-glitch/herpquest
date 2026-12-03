@@ -1,6 +1,6 @@
 "use strict";
 
-/* HerpQuest landing page: reviews + fullscreen game launcher. */
+/* HerpQuest landing page: reviews + download links for PC and Android. */
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
 
@@ -14,8 +14,6 @@ const state = {
     reviews: [],
     myReview: null,
     submitting: false,
-    gameLoaded: false,
-    gameStarted: false,
 };
 
 function readStore(key) {
@@ -536,9 +534,7 @@ function closeReviewModal() {
     const modal = $("#reviewModal");
     if (!modal || modal.hidden) return;
     modal.hidden = true;
-    if ($("#gameOverlay").hidden) {
-        document.body.classList.remove("is-locked");
-    }
+    document.body.classList.remove("is-locked");
 }
 
 async function loadReviews() {
@@ -569,195 +565,55 @@ async function loadReviews() {
 }
 
 /* --------------------------------------------------------------------------
-   Game overlay
+   Downloads
+   --------------------------------------------------------------------------
+   Сайт больше не запускает WebAssembly-игру в iframe: она весит больше 20 МБ
+   и грузится десятками секунд. Вместо этого лендинг отдаёт готовые сборки —
+   установщик для Windows и APK для Android.
+
+   Ссылки берутся из config.js (DOWNLOAD_WINDOWS / DOWNLOAD_ANDROID), а если
+   конфиг не подгрузился — из констант ниже. Оба варианта указывают на файлы
+   GitHub Releases: сами сборки на сайте не лежат, dist_web весит меньше 1 МБ.
    -------------------------------------------------------------------------- */
-/* Путь относительный, а не «/game/»: так игра открывается и на статическом
-   хостинге в подпапке (GitHub Pages: user.github.io/repo/), и на своём домене. */
-const GAME_URL = "game/index.html";
-let loadingTimer = 0;
-let readyPoll = 0;
-let readyDeadline = 0;
+const RELEASE = "https://github.com/Maksim-M-glitch/herpquest/releases/download/1.0-beta";
+const DOWNLOAD_WINDOWS = String(CFG.DOWNLOAD_WINDOWS || RELEASE + "/HerpQuest_Setup.exe");
+const DOWNLOAD_ANDROID = String(CFG.DOWNLOAD_ANDROID || RELEASE + "/HerpQuest.apk");
 
-function hideGameLoading() {
-    window.clearTimeout(loadingTimer);
-    window.clearTimeout(readyDeadline);
-    window.clearInterval(readyPoll);
-    const loading = $("#gameLoading");
-    if (loading) loading.hidden = true;
+/* Прямая ссылка на файл всегда скачивается, а не открывается в браузере.
+   Для ссылок на GitHub Releases атрибут download браузер игнорирует
+   (чужой домен), поэтому запасной путь — открыть в новой вкладке. */
+function isExternal(url) {
+    return /^(https?:)?\/\//i.test(url);
 }
 
-/* Единая точка «игра поехала»: снимаем свой экран загрузки и запоминаем это,
-   чтобы при повторном открытии он больше не появлялся. */
-function markGameReady(reason) {
-    if (state.gameLoaded) return;
-    state.gameLoaded = true;
-    if (reason) console.info("game ready:", reason);
-    hideGameLoading();
-}
-
-/* Страница игры (pygbag) присылает «hq-game-ready», когда python запустил игру
-   и поднял canvas. Только тогда убираем свой экран загрузки. А «hq-progress»
-   переносит на наш экран настоящий процент скачивания рантайма. */
-window.addEventListener("message", (event) => {
-    const data = event.data;
-    // python (game_main.py) шлёт короткую строку, шаблон pygbag — объект;
-    // принимаем оба варианта, иначе оверлей так и остаётся на экране.
-    if (data === "hq-game-ready") {
-        markGameReady("postMessage:python");
-        return;
-    }
-    if (!data || typeof data !== "object") return;
-    if (data.type === "hq-game-ready") {
-        markGameReady("postMessage:" + (data.source || "pygbag"));
-        return;
-    }
-    if (data.type === "hq-progress") {
-        setGameProgress(data.percent);
-    }
-});
-
-/* Шкала на экране загрузки: до первого сообщения она «бежит» (неопределённость),
-   после — заполняется по фактическому проценту из iframe. */
-function setGameProgress(percent) {
-    const fill = $(".game-loading__bar span");
-    const note = $(".game-loading__note");
-    const value = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
-    if (fill) {
-        fill.style.animation = "none";
-        fill.style.transform = "none";
-        fill.style.width = Math.max(4, value) + "%";
-    }
-    if (note) {
-        note.textContent = value >= 99
-            ? "Запускаем игру…"
-            : `Загрузка ${value}% · террариум собирается`;
+function wireDownload(button, url) {
+    if (!button) return;
+    button.setAttribute("href", url);
+    if (isExternal(url)) {
+        button.removeAttribute("download");
+        button.setAttribute("target", "_blank");
+        button.setAttribute("rel", "noopener");
+    } else {
+        button.setAttribute("download", "");
     }
 }
 
-function resetGameProgress() {
-    const fill = $(".game-loading__bar span");
-    const note = $(".game-loading__note");
-    if (fill) {
-        fill.style.width = "";
-        fill.style.animation = "";
-    }
-    if (note) note.textContent = "Перед первым запуском игра скачивается (~20 секунд)";
+/* Подсвечиваем сборку под устройство посетителя: на телефоне логичнее
+   предложить APK, на компьютере — установщик. Угадывание не мешает скачать
+   другую версию, поэтому это только подсказка. */
+function recommendPlatform() {
+    const ua = navigator.userAgent || "";
+    const isAndroid = /Android/i.test(ua);
+    const isWindows = /Windows/i.test(ua);
+    if (!isAndroid && !isWindows) return;
+    const target = isAndroid ? $("#downloadAndroid") : $("#downloadWin");
+    if (target) target.classList.add("is-recommended");
 }
 
-/* Страховка на случай, если «hq-game-ready» потеряется (игрок обновил
-   родительскую страницу, браузер заблокировал postMessage и т. п.). Страница
-   игры лежит на том же домене, поэтому в её DOM можно заглянуть напрямую.
-
-   Ждать canvas.width > 1 бессмысленно: canvas создаётся внутри вложенного
-   iframe pygbag и остаётся 1×1, пока python компилируется, — а заставка всё
-   это время закрывает экран. Поэтому прячем свой экран загрузки, как только
-   в игре появился <canvas>, докачался herpquest.tar.gz или сама игра скрыла
-   свой #hq-boot. На чужом домене contentDocument бросит исключение — тогда
-   остаёмся на postMessage. */
-function gameFrameDoc() {
-    const frame = $("#gameFrame");
-    try {
-        const doc = frame && frame.contentDocument;
-        if (!doc) return null;
-        const href = doc.location && doc.location.href;
-        if (!href || href === "about:blank") return null;
-        return doc;
-    } catch (error) {
-        return null;
-    }
-}
-
-function findGameCanvas(doc) {
-    if (!doc) return null;
-    const own = doc.getElementById("canvas");
-    if (own) return own;
-    try {
-        // pygbag поднимает python во вложенном #iframe — canvas там.
-        const inner = doc.getElementById("iframe");
-        const innerDoc = inner && inner.contentDocument;
-        return innerDoc ? innerDoc.getElementById("canvas") : null;
-    } catch (error) {
-        return null;
-    }
-}
-
-function archiveFetched(doc) {
-    try {
-        const entries = doc.defaultView.performance
-            .getEntriesByType("resource") || [];
-        return entries.some((entry) =>
-            /herpquest\.tar\.gz/.test(entry.name) && entry.responseEnd > 0);
-    } catch (error) {
-        return false;
-    }
-}
-
-function watchGameReady() {
-    window.clearInterval(readyPoll);
-    readyPoll = window.setInterval(() => {
-        if (state.gameLoaded) return;
-        const doc = gameFrameDoc();
-        if (!doc) return;
-        const boot = doc.getElementById("hq-boot");
-        if (boot && boot.hidden) {
-            markGameReady("hq-boot hidden");
-            return;
-        }
-        if (findGameCanvas(doc)) {
-            markGameReady("canvas");
-            return;
-        }
-        if (archiveFetched(doc)) {
-            markGameReady("archive");
-        }
-    }, 400);
-}
-
-function openGame() {
-    const overlay = $("#gameOverlay");
-    const frame = $("#gameFrame");
-    overlay.hidden = false;
-    document.body.classList.add("is-locked");
-
-    // src выставляем один раз: повторная запись перезапустила бы python.
-    if (!state.gameStarted) {
-        state.gameStarted = true;
-        resetGameProgress();
-        frame.addEventListener("load", () => {
-            // Документ игры загрузился, но python ещё поднимается — держим свой
-            // оверлей с прогрессом, иначе игрок смотрит на чёрный canvas.
-            window.clearTimeout(loadingTimer);
-            loadingTimer = window.setTimeout(() => {
-                const note = $(".game-loading__note");
-                if (note) note.textContent = "Игра всё ещё загружается. Проверьте соединение.";
-            }, 40000);
-        }, { once: true });
-        frame.src = frame.dataset.src || GAME_URL;
-    }
-
-    if (state.gameLoaded) {
-        hideGameLoading();
-        return;
-    }
-    watchGameReady();
-    // Жёсткий предел: даже если ни сообщения, ни canvas, ни докачанного архива
-    // нет, через 8 секунд показываем игру. Заставка не должна висеть вечно.
-    window.clearTimeout(readyDeadline);
-    readyDeadline = window.setTimeout(() => markGameReady("deadline"), 8000);
-    const loading = $("#gameLoading");
-    if (loading) loading.hidden = false;
-}
-
-function closeGame() {
-    const overlay = $("#gameOverlay");
-    if (!overlay || overlay.hidden) return;
-    overlay.hidden = true;
-    window.clearTimeout(loadingTimer);
-    window.clearTimeout(readyDeadline);
-    window.clearInterval(readyPoll);
-    if ($("#reviewModal").hidden) {
-        document.body.classList.remove("is-locked");
-    }
+function initDownloads() {
+    wireDownload($("#downloadWin"), DOWNLOAD_WINDOWS);
+    wireDownload($("#downloadAndroid"), DOWNLOAD_ANDROID);
+    recommendPlatform();
 }
 
 /* --------------------------------------------------------------------------
@@ -867,10 +723,8 @@ async function submitReview(event) {
    Wiring
    -------------------------------------------------------------------------- */
 function init() {
-    $("#playBtn").addEventListener("click", openGame);
+    initDownloads();
     $("#reviewBtn").addEventListener("click", openReviewModal);
-    $("#exitGameBtn").addEventListener("click", closeGame);
-    $("#gameLoadingClose").addEventListener("click", closeGame);
 
     $$("[data-close='reviewModal']").forEach((node) => {
         node.addEventListener("click", closeReviewModal);
@@ -908,8 +762,6 @@ function init() {
         if (event.key !== "Escape") return;
         if (!$("#reviewModal").hidden) {
             closeReviewModal();
-        } else if (!$("#gameOverlay").hidden) {
-            closeGame();
         }
     });
 

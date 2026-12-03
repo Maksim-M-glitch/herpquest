@@ -4,8 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#0b1510">
-    <meta name="description" content="HerpQuest — пиксельная экспедиция по террариумам, болотам и джунглям. Играй в браузере и оставь отзыв.">
-    <title>HerpQuest — пиксельная экспедиция</title>
+    <meta name="description" content="HerpQuest — пиксельная экспедиция по террариумам, болотам и джунглям. Скачай игру для Windows или Android и оставь отзыв.">
+    <title>HerpQuest — скачать для Windows и Android</title>
     <link rel="icon" type="image/png" href="icon.png">
     <link rel="apple-touch-icon" href="icon.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -45,10 +45,48 @@
             </p>
 
             <div class="actions">
-                <button type="button" id="playBtn" class="pixel-btn pixel-btn--primary">
-                    <span class="pixel-btn__icon" aria-hidden="true">▶</span>
-                    ИГРАТЬ
-                </button>
+                <div class="downloads">
+                    <a class="pixel-btn pixel-btn--download pixel-btn--win" id="downloadWin"
+                       href="https://github.com/Maksim-M-glitch/herpquest/releases/download/1.0-beta/HerpQuest_Setup.exe"
+                       target="_blank" rel="noopener">
+                        <span class="pixel-btn__icon" aria-hidden="true">
+                            <svg class="pixel-icon" viewBox="0 0 16 16" width="30" height="30" focusable="false">
+                                <rect x="1" y="2" width="6" height="5"></rect>
+                                <rect x="8" y="2" width="7" height="5"></rect>
+                                <rect x="1" y="8" width="6" height="6"></rect>
+                                <rect x="8" y="8" width="7" height="6"></rect>
+                            </svg>
+                        </span>
+                        <span class="pixel-btn__stack">
+                            <span class="pixel-btn__label">Скачать для ПК</span>
+                            <span class="pixel-btn__meta">Windows 10/11 · .exe</span>
+                        </span>
+                        <span class="pixel-btn__badge" aria-hidden="true">ваша система</span>
+                    </a>
+                    <a class="pixel-btn pixel-btn--download pixel-btn--android" id="downloadAndroid"
+                       href="https://github.com/Maksim-M-glitch/herpquest/releases/download/1.0-beta/HerpQuest.apk"
+                       target="_blank" rel="noopener">
+                        <span class="pixel-btn__icon" aria-hidden="true">
+                            <svg class="pixel-icon" viewBox="0 0 16 16" width="30" height="30" focusable="false">
+                                <rect x="4" y="1" width="1" height="2"></rect>
+                                <rect x="11" y="1" width="1" height="2"></rect>
+                                <rect x="3" y="3" width="10" height="2"></rect>
+                                <rect x="3" y="5" width="2" height="2"></rect>
+                                <rect x="6" y="5" width="4" height="2"></rect>
+                                <rect x="11" y="5" width="2" height="2"></rect>
+                                <rect x="3" y="7" width="10" height="2"></rect>
+                                <rect x="3" y="9" width="10" height="2"></rect>
+                                <rect x="1" y="5" width="2" height="4"></rect>
+                                <rect x="13" y="5" width="2" height="4"></rect>
+                            </svg>
+                        </span>
+                        <span class="pixel-btn__stack">
+                            <span class="pixel-btn__label">Скачать для Android</span>
+                            <span class="pixel-btn__meta">Android 7+ · .apk</span>
+                        </span>
+                        <span class="pixel-btn__badge" aria-hidden="true">ваша система</span>
+                    </a>
+                </div>
                 <button type="button" id="reviewBtn" class="pixel-btn pixel-btn--secondary">
                     <span class="pixel-btn__icon" aria-hidden="true">★</span>
                     ОСТАВИТЬ ОТЗЫВ
@@ -58,7 +96,7 @@
 
             <p class="hero__hint">
                 <span aria-hidden="true">◈</span>
-                Работает в браузере · без установки · сохраняется автоматически
+                Windows 10/11 и Android 7+ · ярлык на Рабочем столе в установщике
             </p>
         </section>
 
@@ -146,26 +184,6 @@
                 <h3>Вы уже оставили отзыв — спасибо!</h3>
                 <p id="alreadyText">Ваш голос уже учтён. Спасибо, что играете в HerpQuest!</p>
             </div>
-        </div>
-    </div>
-
-    <div class="game-overlay" id="gameOverlay" hidden>
-        <div class="game-stage">
-            <iframe id="gameFrame" title="HerpQuest — игра" allow="autoplay; fullscreen; gamepad; gyroscope; accelerometer" allowfullscreen></iframe>
-            <div class="game-loading" id="gameLoading">
-                <div class="loader" aria-hidden="true"></div>
-                <p class="game-loading__title">РАЗВЁРТЫВАЕМ ТЕРРАРИУМ</p>
-                <div class="game-loading__bar" role="progressbar" aria-label="Загрузка игры">
-                    <span></span>
-                </div>
-                <p class="game-loading__note">Перед первым запуском игра скачивается (~20 секунд)</p>
-                <button type="button" class="pixel-btn pixel-btn--secondary pixel-btn--small" id="gameLoadingClose">
-                    ОТМЕНА
-                </button>
-            </div>
-            <button type="button" class="exit-game" id="exitGameBtn" aria-label="Выйти из игры">
-                ← ВЫЙТИ
-            </button>
         </div>
     </div>
 

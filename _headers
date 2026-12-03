@@ -4,10 +4,6 @@
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: geolocation=(), microphone=(), camera=()
 
-# Архив игры неизменен между релизами — кэшируем навсегда.
-/game/herpquest.tar.gz
-  Cache-Control: public, max-age=31536000, immutable
-
 # Ключи Supabase могут поменяться — пусть браузер сверяется с сервером.
 /config.js
   Cache-Control: no-cache
